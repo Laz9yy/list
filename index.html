@@ -1,0 +1,598 @@
+﻿  <!-- Stats Bar -->
+  <div class="stats-bar" id="statsBar">
+    <div class="stat-item"><span class="stat-icon">📋</span><span>总计：</span><strong id="statTotal">0</strong><span> 项</span></div>
+    <div class="stat-item"><span class="stat-icon">⏳</span><span>待办：</span><strong id="statTodo" style="color:var(--text-light)">0</strong></div>
+    <div class="stat-item"><span class="stat-icon">🔄</span><span>进行中：</span><strong id="statDoing" style="color:var(--primary)">0</strong></div>
+    <div class="stat-item"><span class="stat-icon">✅</span><span>已完成：</span><strong id="statDone" style="color:var(--success)">0</strong></div>
+    <div class="stat-item"><span class="stat-icon">📊</span><span>完成率：</span><strong id="statRate">0%</strong></div>
+  </div>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>层级日程清单 - 文件存储</title>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<style>
+  :root { --primary: #4f6ef7; --primary-dark: #3a56d4; --danger: #e74c5c; --success: #2ecc71; --warning: #f39c12; --bg: #f0f2f5; --card: #fff; --text: #1e2a3a; --text-light: #6b7a8d; --border: #e2e6ea; --shadow: 0 2px 12px rgba(0,0,0,.08); --radius: 12px; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:-apple-system,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif; background:var(--bg); color:var(--text); min-height:100vh; padding:24px; }
+  .container { max-width:1000px; margin:0 auto; }
+  .storage-bar { display:flex; align-items:center; justify-content:space-between; background:var(--card); border-radius:var(--radius); box-shadow:var(--shadow); padding:12px 18px; margin-bottom:20px; flex-wrap:wrap; gap:10px; }
+  .storage-bar .folder-info { display:flex; align-items:center; gap:8px; font-size:13px; flex:1; min-width:0; }
+  .storage-bar .folder-info .path { color:var(--text-light); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:320px; }
+  .storage-bar .folder-info .status-dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+  .status-dot.connected { background:var(--success); }
+  .status-dot.disconnected { background:var(--danger); }
+  .storage-bar .actions { display:flex; gap:8px; flex-wrap:wrap; }
+  .breadcrumb { display:flex; align-items:center; gap:6px; font-size:15px; padding:12px 16px; background:var(--card); border-radius:var(--radius); box-shadow:var(--shadow); margin-bottom:20px; flex-wrap:wrap; }
+  .breadcrumb a { color:var(--primary); cursor:pointer; text-decoration:none; font-weight:500; }
+  .breadcrumb a:hover { text-decoration:underline; }
+  .breadcrumb .sep { color:var(--text-light); }
+  .breadcrumb .current { color:var(--text); font-weight:600; }
+  .lv-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; flex-wrap:wrap; gap:10px; }
+  .lv-header h2 { font-size:22px; display:flex; align-items:center; gap:8px; }
+  .lv-header h2 .count { font-size:14px; font-weight:400; color:var(--text-light); }
+  .lv-actions { display:flex; gap:8px; flex-wrap:wrap; }
+  .summary-box { background:var(--card); border:1px solid var(--border); border-radius:var(--radius); padding:14px 18px; margin-bottom:18px; box-shadow:var(--shadow); }
+  .summary-box .label { font-size:12px; font-weight:600; color:var(--text-light); text-transform:uppercase; letter-spacing:.5px; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center; }
+  .summary-box .content { font-size:14px; line-height:1.6; white-space:pre-wrap; word-break:break-word; cursor:text; }
+  .summary-box .content:empty::before { content:'暂无总结，点击编辑添加'; color:var(--text-light); }
+  .summary-box .edit-summary { display:none; margin-top:8px; }
+  .summary-box .edit-summary textarea { width:100%; padding:10px 14px; border:1px solid var(--border); border-radius:8px; font-size:14px; resize:vertical; min-height:60px; font-family:inherit; outline:none; }
+  .summary-box .edit-summary textarea:focus { border-color:var(--primary); }
+  .summary-box .edit-summary .actions { display:flex; gap:6px; margin-top:6px; }
+  .summary-box.editing .content { display:none; }
+  .summary-box.editing .edit-summary { display:block; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:14px; margin-bottom:24px; }
+  .card { background:var(--card); border-radius:var(--radius); padding:18px 16px; box-shadow:var(--shadow); cursor:pointer; transition:.2s; border:2px solid transparent; position:relative; }
+  .card:hover { transform:translateY(-2px); box-shadow:0 4px 20px rgba(0,0,0,.12); border-color:var(--primary); }
+  .card .name { font-size:16px; font-weight:600; }
+  .card .meta { font-size:12px; color:var(--text-light); margin-top:4px; }
+  .card .preview { font-size:13px; color:var(--text-light); margin-top:8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .card .card-actions { position:absolute; top:8px; right:8px; display:none; gap:4px; }
+  .card:hover .card-actions { display:flex; }
+  .card .card-actions button { padding:3px 8px; font-size:11px; border-radius:4px; }
+  .table-wrap { background:var(--card); border-radius:var(--radius); box-shadow:var(--shadow); overflow-x:auto; margin-bottom:24px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th { background:#f8fafc; text-align:left; padding:12px 14px; font-weight:600; color:var(--text-light); border-bottom:2px solid var(--border); white-space:nowrap; }
+  td { padding:12px 14px; border-bottom:1px solid var(--border); vertical-align:middle; }
+  tr:last-child td { border-bottom:none; }
+  tr:hover td { background:#f8fafc; }
+  .task-form { background:var(--card); border:1px solid var(--border); border-radius:var(--radius); padding:16px; margin-bottom:16px; display:none; box-shadow:var(--shadow); }
+  .task-form.open { display:block; }
+  .task-form .row { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+  .task-form input,.task-form select,.task-form textarea { padding:8px 12px; border:1px solid var(--border); border-radius:6px; font-size:14px; outline:none; font-family:inherit; }
+  .task-form input:focus,.task-form select:focus,.task-form textarea:focus { border-color:var(--primary); }
+  .task-form input[type="text"] { flex:1; min-width:140px; }
+  .task-form textarea { width:100%; resize:vertical; min-height:50px; }
+  .task-form .actions { display:flex; gap:8px; }
+  .import-section { background:var(--card); border:1px dashed var(--border); border-radius:var(--radius); padding:14px 18px; margin-bottom:16px; display:none; box-shadow:var(--shadow); }
+  .import-section.open { display:block; }
+  .import-section h4 { font-size:14px; margin-bottom:8px; }
+  .import-section p { font-size:13px; color:var(--text-light); margin-bottom:10px; line-height:1.5; }
+  .import-section code { background:#f1f3f5; padding:1px 5px; border-radius:3px; font-size:12px; }
+  button { padding:8px 16px; border:none; border-radius:8px; font-size:13px; font-weight:600; cursor:pointer; transition:.2s; display:inline-flex; align-items:center; gap:5px; }
+  .btn-primary { background:var(--primary); color:#fff; }
+  .btn-primary:hover { background:var(--primary-dark); transform:translateY(-1px); }
+  .btn-success { background:var(--success); color:#fff; }
+  .btn-success:hover { opacity:.85; }
+  .btn-danger { background:var(--danger); color:#fff; }
+  .btn-danger:hover { opacity:.85; }
+  .btn-outline { background:transparent; border:1px solid var(--border); }
+  .btn-outline:hover { background:#f8f9fa; }
+  .btn-sm { padding:5px 10px; font-size:11px; }
+  .btn-xs { padding:3px 7px; font-size:10px; border-radius:4px; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:20px; font-size:11px; font-weight:600; }
+  .badge-high { background:#fee2e2; color:#b91c1c; }
+  .badge-medium { background:#fef3c7; color:#92400e; }
+  .badge-low { background:#dbeafe; color:#1e40af; }
+  .badge-todo { background:#e2e8f0; color:#475569; }
+  .badge-doing { background:#dbeafe; color:#1d4ed8; }
+  .badge-done { background:#d1fae5; color:#065f46; }
+  .toast-container { position:fixed; top:20px; right:20px; z-index:2000; display:flex; flex-direction:column; gap:8px; }
+  .toast { padding:12px 18px; border-radius:8px; color:#fff; font-size:14px; font-weight:500; box-shadow:0 4px 16px rgba(0,0,0,.15); animation:slideIn .3s ease; min-width:200px; }
+  .toast-success { background:var(--success); }
+  .toast-error { background:var(--danger); }
+  .toast-info { background:var(--primary); }
+  @keyframes slideIn { from{opacity:0;transform:translateX(40px)} to{opacity:1;transform:translateX(0)} }
+  .empty-state { text-align:center; padding:40px 16px; color:var(--text-light); font-size:15px; background:var(--card); border-radius:var(--radius); box-shadow:var(--shadow); }  .stats-bar { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:18px; background:var(--card); border-radius:var(--radius); padding:12px 18px; box-shadow:var(--shadow); align-items:center; }
+  .stats-bar .stat-item { display:flex; align-items:center; gap:4px; font-size:14px; }
+  .stats-bar .stat-item .stat-icon { font-size:16px; }
+  .stats-bar .stat-item strong { font-size:16px; }
+  .stats-bar .stat-divider { color:var(--border); font-size:18px; font-weight:200; }
+
+  @media (max-width:600px) { body{padding:14px} .cards{grid-template-columns:1fr 1fr} .task-form .row{flex-direction:column} .task-form input[type="text"]{width:100%} .storage-bar{flex-direction:column;align-items:stretch} .storage-bar .actions{justify-content:flex-end} }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- Storage Bar -->
+  <div class="storage-bar" id="storageBar">
+    <div class="folder-info">
+      <span class="status-dot disconnected" id="statusDot"></span>
+      <span id="folderLabel" style="font-weight:600">未选择保存文件夹</span>
+      <span class="path" id="folderPath"></span>
+    </div>
+    <div class="actions">
+      <button id="btnSelectFolder" class="btn-outline" onclick="selectFolder()">📁 选择文件夹</button>
+      <button id="btnSave" class="btn-success" onclick="saveToFile()" disabled>💾 保存到文件</button>
+    </div>
+  </div>
+
+  <!-- Breadcrumb -->
+  <div class="breadcrumb" id="breadcrumb"></div>
+
+  <!-- Level Header -->
+  <div class="lv-header">
+    <h2 id="lvTitle"></h2>
+    <div class="lv-actions" id="lvActions"></div>
+  </div>
+
+  <!-- Summary -->
+  <div class="summary-box" id="summaryBox">
+    <div class="label"><span>📝 总结</span><span id="summaryEditHint" style="font-size:11px;font-weight:400;color:var(--text-light)">点击编辑</span></div>
+    <div class="content" id="summaryContent"></div>
+    <div class="edit-summary">
+      <textarea id="summaryTextarea"></textarea>
+      <div class="actions">
+        <button class="btn-primary btn-sm" onclick="saveSummary()">保存</button>
+        <button class="btn-outline btn-sm" onclick="cancelEditSummary()">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Content area -->
+  <div id="contentArea"></div>
+
+  <!-- Task form -->
+  <div class="task-form" id="taskForm">
+    <input type="hidden" id="taskEditId">
+    <div class="row">
+      <input type="text" id="taskTitle" required placeholder="事项标题 *">
+      <input type="time" id="taskTime">
+      <select id="taskPriority">
+        <option value="中">中</option><option value="高">高</option><option value="低">低</option>
+      </select>
+      <select id="taskStatus">
+        <option value="待办">待办</option><option value="进行中">进行中</option><option value="已完成">已完成</option>
+      </select>
+    </div>
+    <div class="row"><textarea id="taskNotes" placeholder="备注（可选）"></textarea></div>
+    <div class="actions">
+      <button class="btn-primary" onclick="saveTask()">💾 保存事项</button>
+      <button class="btn-outline" onclick="closeTaskForm()">取消</button>
+    </div>
+  </div>
+
+  <!-- Import section -->
+  <div class="import-section" id="importSection">
+    <h4>📂 从 Excel 导入</h4>
+    <p>支持列名：<code>年</code> <code>月</code> <code>日</code> <code>事项/标题</code> <code>时间</code> <code>优先级</code> <code>状态</code> <code>备注</code>；或 <code>日期</code>（YYYY-MM-DD）。导入的数据会合并到当前内存中，点击「保存到文件」持久化。</p>
+    <input type="file" id="excelInput" accept=".xlsx,.xls" onchange="importExcel(event)" style="display:inline-block">
+    <button class="btn-outline btn-sm" onclick="document.getElementById('excelInput').click()">选择文件导入</button>
+    <button class="btn-outline btn-sm" onclick="document.getElementById('importSection').classList.remove('open')">关闭</button>
+  </div>
+</div>
+<div class="toast-container" id="toastContainer"></div>
+<script>
+const FILE_NAME = 'schedule_data.xlsx';
+let data = { years: {} };
+let nav = { year: null, month: null, day: null };
+let dirHandle = null;
+let dirty = false;
+
+function markDirty() { dirty = true; updateSaveBtn(); }
+function markClean() { dirty = false; updateSaveBtn(); }
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('ScheduleDB', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('handles');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function storeHandle(handle) {
+  const db = await openDB();
+  const tx = db.transaction('handles', 'readwrite');
+  tx.objectStore('handles').put(handle, 'dirHandle');
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+}
+async function loadStoredHandle() {
+  const db = await openDB();
+  const tx = db.transaction('handles', 'readonly');
+  const req = tx.objectStore('handles').get('dirHandle');
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function selectFolder() {
+  if (!window.showDirectoryPicker) {
+    toast('你的浏览器不支持文件夹选择，请使用 Chrome 或 Edge 浏览器。', 'error');
+    return;
+  }
+  try {
+    const handle = await window.showDirectoryPicker({ id: 'schedule-folder', mode: 'readwrite' });
+    dirHandle = handle;
+    await storeHandle(handle);
+    updateFolderUI();
+    await loadFromFile();
+    toast('已选择文件夹', 'success');
+  } catch (err) {
+    if (err.name !== 'AbortError') toast('选择失败：'+err.message, 'error');
+  }
+}
+
+async function loadFromFile() {
+  if (!dirHandle) return;
+  try {
+    const fh = await dirHandle.getFileHandle(FILE_NAME);
+    const file = await fh.getFile();
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, { type: 'array' });
+    data = parseExcelToData(wb);
+    markClean(); render();
+    toast('已从文件加载数据', 'info');
+  } catch (_) {
+    data = { years: {} };
+    markClean(); render();
+  }
+}
+
+async function saveToFile() {
+  if (!dirHandle) { toast('请先选择保存文件夹', 'error'); return; }
+  try {
+    const opts = { mode: 'readwrite' };
+    if ((await dirHandle.queryPermission(opts)) !== 'granted') {
+      if ((await dirHandle.requestPermission(opts)) !== 'granted') {
+        toast('无权限，请重新选择', 'error'); return;
+      }
+    }
+    const wb = dataToExcel(data);
+    const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+    const fh = await dirHandle.getFileHandle(FILE_NAME, { create: true });
+    const w = await fh.createWritable();
+    await w.write(buf);
+    await w.close();
+    markClean();
+    toast('保存成功！', 'success');
+  } catch (err) { toast('保存失败：'+err.message, 'error'); }
+}
+
+function updateFolderUI() {
+  const dot = document.getElementById('statusDot');
+  const label = document.getElementById('folderLabel');
+  const pathEl = document.getElementById('folderPath');
+  if (dirHandle) {
+    dot.className = 'status-dot connected';
+    label.textContent = '已选择文件夹：';
+    pathEl.textContent = dirHandle.name;
+  } else {
+    dot.className = 'status-dot disconnected';
+    label.textContent = '未选择保存文件夹';
+    pathEl.textContent = '';
+  }
+  updateSaveBtn();
+}
+
+function updateSaveBtn() {
+  const btn = document.getElementById('btnSave');
+  btn.disabled = !dirHandle;
+  if (dirty && dirHandle) btn.textContent = '💾 保存更改 *';
+  else btn.textContent = '💾 保存到文件';
+}
+// Excel <-> Data
+function dataToExcel(d) {
+  const rows = [];
+  Object.keys(d.years || {}).sort().forEach(y => {
+    const yo = d.years[y];
+    if (yo.summary) rows.push({ 层级:'年总结', 年:y, 月:'', 日:'', 内容:yo.summary, 时间:'', 优先级:'', 状态:'', 备注:'' });
+    Object.keys(yo.months || {}).sort().forEach(m => {
+      const mo = yo.months[m];
+      if (mo.summary) rows.push({ 层级:'月总结', 年:y, 月:parseInt(m), 日:'', 内容:mo.summary, 时间:'', 优先级:'', 状态:'', 备注:'' });
+      Object.keys(mo.days || {}).sort().forEach(d => {
+        const dd = mo.days[d];
+        if (dd.summary) rows.push({ 层级:'日总结', 年:y, 月:parseInt(m), 日:parseInt(d), 内容:dd.summary, 时间:'', 优先级:'', 状态:'', 备注:'' });
+        (dd.tasks || []).forEach(t => {
+          rows.push({ 层级:'事项', 年:y, 月:parseInt(m), 日:parseInt(d), 内容:t.title, 时间:t.time||'', 优先级:t.priority, 状态:t.status, 备注:t.notes||'' });
+        });
+      });
+    });
+  });
+  if (!rows.length) rows.push({ 层级:'', 年:'', 月:'', 日:'', 内容:'（空白日程本）', 时间:'', 优先级:'', 状态:'', 备注:'' });
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.json_to_sheet(rows);
+  ws['!cols'] = [{wch:6},{wch:6},{wch:4},{wch:4},{wch:40},{wch:8},{wch:6},{wch:8},{wch:30}];
+  XLSX.utils.book_append_sheet(wb, ws, '日程数据');
+  return wb;
+}
+
+function parseExcelToData(wb) {
+  const d = { years: {} };
+  const sheet = wb.Sheets['日程数据'] || wb.Sheets[wb.SheetNames[0]];
+  if (!sheet) return d;
+  const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+  rows.forEach(row => {
+    const level = String(row['层级']||'').trim();
+    let y = row['年'] != null && row['年'] !== '' ? String(row['年']).trim() : '';
+    let m = row['月'] != null && row['月'] !== '' ? String(row['月']).trim() : '';
+    let dd = row['日'] != null && row['日'] !== '' ? String(row['日']).trim() : '';
+    if (!y && row['日期']) {
+      const p = String(row['日期']).split(/[/-]/);
+      if (p.length===3) {
+        if (p[0].length===4) { y=p[0]; m=String(parseInt(p[1])); dd=String(parseInt(p[2])); }
+        else { y='20'+p[2]; m=String(parseInt(p[1])); dd=String(parseInt(p[0])); }
+      }
+    }
+    const content = row['内容']||row['标题']||row['title']||row['Task']||'';
+    if (!y && !content) return;
+    if (!y) y = new Date().getFullYear().toString();
+    if (m) m = String(parseInt(m)).padStart(2,'0');
+    if (dd) dd = String(parseInt(dd)).padStart(2,'0');
+    if (!d.years[y]) d.years[y] = { summary: '', months: {} };
+    if (m && !d.years[y].months[m]) d.years[y].months[m] = { summary: '', days: {} };
+    if (dd && m && !d.years[y].months[m].days[dd]) d.years[y].months[m].days[dd] = { summary: '', tasks: [] };
+    if (level==='年总结'||level==='year_summary') { if (content) d.years[y].summary = content; }
+    else if (level==='月总结'||level==='month_summary') { if (content && m) d.years[y].months[m].summary = content; }
+    else if (level==='日总结'||level==='day_summary') { if (content && m && dd) d.years[y].months[m].days[dd].summary = content; }
+    else {
+      if (!content || !m || !dd) return;
+      const tRaw = row['时间']||row['Time']||''; const pRaw = row['优先级']||row['Priority']||'中';
+      const sRaw = row['状态']||row['Status']||'待办'; const n = row['备注']||row['Notes']||'';
+      let ts = tRaw;
+      if (typeof tRaw === 'number') { const mns = Math.round(tRaw*1440); ts = String(Math.floor(mns/60)).padStart(2,'0')+String(mns%60).padStart(2,'0'); }
+      d.years[y].months[m].days[dd].tasks.push({
+        id: genId(), title: String(content).trim(), time: ts||'',
+        priority: ['高','中','低'].includes(pRaw)?pRaw:'中',
+        status: ['待办','进行中','已完成'].includes(sRaw)?sRaw:'待办',
+        notes: String(n).trim(),
+      });
+    }
+  });
+  return d;
+}
+function genId() { return Date.now().toString(36)+Math.random().toString(36).slice(2,8); }
+function eYear(y) { if(!data.years[y]) data.years[y]={summary:'',months:{}}; }
+function eMonth(y,m) { eYear(y); if(!data.years[y].months[m]) data.years[y].months[m]={summary:'',days:{}}; }
+function eDay(y,m,d) { eMonth(y,m); if(!data.years[y].months[m].days[d]) data.years[y].months[m].days[d]={summary:'',tasks:[]}; }
+function goHome() { nav={year:null,month:null,day:null}; render(); }
+function goYear(y) { nav={year:y,month:null,day:null}; render(); }
+function goMonth(y,m) { nav={year:y,month:m,day:null}; render(); }
+function goDay(y,m,d) { nav={year:y,month:m,day:d}; render(); }
+
+function render(){rBread();rSumm();const{year:y,month:m,day:d}=nav;if(!y)rYears();else if(!m)rMonths(y);else if(!d)rDays(y,m);else rDetail(y,m,d);updateSaveBtn();updateStatsBar();}
+
+function rBread(){
+  const{year:y,month:m,day:d}=nav;const el=document.getElementById('breadcrumb');
+  let h='<a onclick="goHome()">🏠 首页</a>';
+  if(y) h+='<span class="sep">›</span><a onclick="goYear(\''+y+'\')">'+y+'年</a>';
+  if(m) h+='<span class="sep">›</span><a onclick="goMonth(\''+y+'\',\''+m+'\')">'+parseInt(m)+'月</a>';
+  if(d) h+='<span class="sep">›</span><span class="current">'+parseInt(d)+'日</span>';
+  el.innerHTML=h;
+}
+
+function rSumm(){
+  const{year:y,month:m,day:d}=nav;const box=document.getElementById('summaryBox');const ct=document.getElementById('summaryContent');const ta=document.getElementById('summaryTextarea');
+  box.classList.remove('editing');
+  if(!y){box.style.display='none';return;}
+  box.style.display='block';let s='';
+  if(d){eDay(y,m,d);s=data.years[y].months[m].days[d].summary||'';}
+  else if(m){eMonth(y,m);s=data.years[y].months[m].summary||'';}
+  else{eYear(y);s=data.years[y].summary||'';}
+  ct.textContent=s||'暂无总结，点击编辑添加';ta.value=s;
+  ct.onclick=function(){box.classList.add('editing');ta.focus();};
+}
+
+function saveSummary(){
+  const{year:y,month:m,day:d}=nav;const v=document.getElementById('summaryTextarea').value.trim();
+  if(d){eDay(y,m,d);data.years[y].months[m].days[d].summary=v;}
+  else if(m){eMonth(y,m);data.years[y].months[m].summary=v;}
+  else{eYear(y);data.years[y].summary=v;}
+  markDirty();toast('总结已保存（尚未写入文件）','success');
+  rSumm();document.getElementById('summaryBox').classList.remove('editing');
+}
+function cancelEditSummary(){document.getElementById('summaryBox').classList.remove('editing');}
+function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+
+function rYears(){
+  const t=document.getElementById('lvTitle');const a=document.getElementById('lvActions');const ar=document.getElementById('contentArea');
+  const ys=Object.keys(data.years).sort();
+  t.innerHTML='📆 全部年份 <span class="count">共 '+ys.length+' 年</span>';
+  a.innerHTML='<button class="btn-success" onclick="addYear()">➕ 新增年份</button><button class="btn-outline" onclick="document.getElementById(\'importSection\').classList.toggle(\'open\')">📂 导入 Excel</button>';
+  if(!ys.length){ar.innerHTML='<div class="empty-state">📭 暂无年份记录</div>';return;}
+  ar.innerHTML='<div class="cards">'+ys.map(y=>{
+    const mc=Object.keys(data.years[y].months).length;const s=data.years[y].summary||'';
+    return '<div class="card" onclick="goYear(\''+y+'\')"><div class="card-actions"><button class="btn-danger btn-xs" onclick="event.stopPropagation();delYear(\''+y+'\')">🗑</button></div><div class="name">'+y+'年</div><div class="meta">'+mc+' 个月份</div>'+(s?'<div class="preview">📝 '+esc(s)+'</div>':'')+'</div>';
+  }).join('')+'</div>';
+}
+function addYear(){const y=prompt('输入年份（如 2026）：');if(!y||!/^\d{4}$/.test(y)){toast('请输入有效年份','error');return;}eYear(y);markDirty();toast('已添加 '+y+' 年','success');render();}
+function delYear(y){if(!confirm('确定删除 '+y+' 年？'))return;delete data.years[y];markDirty();toast('已删除','info');if(nav.year===y)nav.year=null;render();}
+
+function rMonths(y){
+  const t=document.getElementById('lvTitle');const a=document.getElementById('lvActions');const ar=document.getElementById('contentArea');
+  eYear(y);const ms=Object.keys(data.years[y].months).sort();
+  t.innerHTML='📅 '+y+'年 <span class="count">共 '+ms.length+' 个月</span>';
+  a.innerHTML='<button class="btn-success" onclick="addMonth()">➕ 新增月份</button><button class="btn-outline" onclick="goHome()">← 返回年份</button>';
+  if(!ms.length){ar.innerHTML='<div class="empty-state">📭 暂无月份记录</div>';return;}
+  ar.innerHTML='<div class="cards">'+ms.map(m=>{
+    const dc=Object.keys(data.years[y].months[m].days).length;const s=data.years[y].months[m].summary||'';
+    return '<div class="card" onclick="goMonth(\''+y+'\',\''+m+'\')"><div class="card-actions"><button class="btn-danger btn-xs" onclick="event.stopPropagation();delMonth(\''+y+'\',\''+m+'\')">🗑</button></div><div class="name">'+parseInt(m)+'月</div><div class="meta">'+dc+' 天</div>'+(s?'<div class="preview">📝 '+esc(s)+'</div>':'')+'</div>';
+  }).join('')+'</div>';
+}
+function addMonth(){const m=prompt('输入月份（1-12）：');if(!m||!/^\d{1,2}$/.test(m)||parseInt(m)<1||parseInt(m)>12){toast('请输入有效月份','error');return;}const mm=String(parseInt(m)).padStart(2,'0');eMonth(nav.year,mm);markDirty();toast('已添加','success');render();}
+function delMonth(y,m){if(!confirm('确定删除 '+parseInt(m)+' 月？'))return;delete data.years[y].months[m];markDirty();toast('已删除','info');if(nav.month===m)nav.month=null;render();}
+
+function rDays(y,m){
+  const t=document.getElementById('lvTitle');const a=document.getElementById('lvActions');const ar=document.getElementById('contentArea');
+  eMonth(y,m);const ds=Object.keys(data.years[y].months[m].days).sort();
+  t.innerHTML='📅 '+y+'年'+parseInt(m)+'月 <span class="count">共 '+ds.length+' 天</span>';
+  a.innerHTML='<button class="btn-success" onclick="addDay()">➕ 新增日期</button><button class="btn-outline" onclick="goYear(\''+y+'\')">← 返回月份</button>';
+  if(!ds.length){ar.innerHTML='<div class="empty-state">📭 暂无日期记录</div>';return;}
+  ar.innerHTML='<div class="cards">'+ds.map(d=>{
+    const obj=data.years[y].months[m].days[d];const tc=(obj.tasks||[]).length;const dn=(obj.tasks||[]).filter(x=>x.status==='已完成').length;const s=obj.summary||'';
+    return '<div class="card" onclick="goDay(\''+y+'\',\''+m+'\',\''+d+'\')"><div class="card-actions"><button class="btn-danger btn-xs" onclick="event.stopPropagation();delDay(\''+y+'\',\''+m+'\',\''+d+'\')">🗑</button></div><div class="name">'+parseInt(d)+'日</div><div class="meta">'+tc+' 项'+(tc?'（完成 '+dn+'/'+tc+'）':'')+'</div>'+(s?'<div class="preview">📝 '+esc(s)+'</div>':'')+'</div>';
+  }).join('')+'</div>';
+}
+function addDay(){const d=prompt('输入日期（1-31）：');if(!d||!/^\d{1,2}$/.test(d)||parseInt(d)<1||parseInt(d)>31){toast('请输入有效日期','error');return;}const dd=String(parseInt(d)).padStart(2,'0');eDay(nav.year,nav.month,dd);markDirty();toast('已添加','success');render();}
+function delDay(y,m,d){if(!confirm('确定删除 '+parseInt(d)+' 日？'))return;delete data.years[y].months[m].days[d];markDirty();toast('已删除','info');if(nav.day===d)nav.day=null;render();}
+function rDetail(y,m,d){
+  const t=document.getElementById('lvTitle');const a=document.getElementById('lvActions');const ar=document.getElementById('contentArea');
+  eDay(y,m,d);const tasks=data.years[y].months[m].days[d].tasks||[];const dn=tasks.filter(x=>x.status==='已完成').length;
+  t.innerHTML='📋 '+y+'年'+parseInt(m)+'月'+parseInt(d)+'日 事项 <span class="count">共 '+tasks.length+' 项'+(tasks.length?'（完成 '+dn+'/'+tasks.length+'）':'')+'</span>';
+  a.innerHTML='<button class="btn-success" onclick="openTaskForm()">➕ 新增事项</button><button class="btn-outline" onclick="goMonth(\''+y+'\',\''+m+'\')">← 返回日期</button>';
+  if(!tasks.length){ar.innerHTML='<div class="empty-state">📭 暂无事项</div>';return;}
+  const today=new Date().toISOString().slice(0,10);const ds=y+'-'+m+'-'+d;
+  let html='';
+  if(ds<today){const inc=tasks.filter(x=>x.status!=='已完成').length;if(inc>0)html+='<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:14px;color:#b91c1c">⚠️ 该日期已过去，还有 '+inc+' 项事项未完成</div>';}
+  html+='<div class="table-wrap"><table><thead><tr><th>事项</th><th>时间</th><th>优先级</th><th>状态</th><th>备注</th><th style="width:80px">操作</th></tr></thead><tbody>';
+  [...tasks].sort((a,b)=>(a.time||'').localeCompare(b.time||'')).forEach(t=>{
+    html+='<tr><td style="font-weight:600">'+esc(t.title)+'</td><td>'+(t.time||'--')+'</td>'
+      +'<td><span class="badge badge-'+(t.priority==='高'?'high':t.priority==='中'?'medium':'low')+'">'+t.priority+'</span></td>'
+      +'<td><span class="badge badge-'+(t.status==='待办'?'todo':t.status==='进行中'?'doing':'done')+'">'+t.status+'</span></td>'
+      +'<td style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-light);font-size:13px">'+esc(t.notes||'')+'</td>'
+      +'<td><div style="display:flex;gap:4px"><button class="btn-primary btn-xs" onclick="editTask(\''+t.id+'\')">✏️</button><button class="btn-danger btn-xs" onclick="delTask(\''+t.id+'\')">🗑</button></div></td></tr>';
+  });
+  html+='</tbody></table></div>';ar.innerHTML=html;
+}
+
+function openTaskForm(task){
+  document.getElementById('taskForm').classList.add('open');
+  if(task){
+    document.getElementById('taskEditId').value=task.id;document.getElementById('taskTitle').value=task.title;
+    document.getElementById('taskTime').value=task.time||'';document.getElementById('taskPriority').value=task.priority;
+    document.getElementById('taskStatus').value=task.status;document.getElementById('taskNotes').value=task.notes||'';
+  } else {
+    ['taskEditId','taskTitle','taskTime','taskNotes'].forEach(id=>document.getElementById(id).value='');
+    document.getElementById('taskPriority').value='中';document.getElementById('taskStatus').value='待办';
+  }
+  document.getElementById('taskTitle').focus();document.getElementById('taskForm').scrollIntoView({behavior:'smooth',block:'center'});
+}
+function closeTaskForm(){document.getElementById('taskForm').classList.remove('open');}
+function saveTask(){
+  const{year:y,month:m,day:d}=nav;if(!y||!m||!d)return;eDay(y,m,d);
+  const eid=document.getElementById('taskEditId').value;const title=document.getElementById('taskTitle').value.trim();
+  if(!title){toast('请输入事项标题','error');return;}
+  const td={title,time:document.getElementById('taskTime').value,priority:document.getElementById('taskPriority').value,status:document.getElementById('taskStatus').value,notes:document.getElementById('taskNotes').value.trim()};
+  const tasks=data.years[y].months[m].days[d].tasks;
+  if(eid){const i=tasks.findIndex(t=>t.id===eid);if(i>-1)tasks[i]={...tasks[i],...td};toast('已更新','success');}
+  else{td.id=genId();tasks.push(td);toast('已添加','success');}
+  markDirty();closeTaskForm();render();
+}
+function editTask(id){const{year:y,month:m,day:d}=nav;const t=(data.years[y].months[m].days[d].tasks||[]).find(x=>x.id===id);if(t)openTaskForm(t);}
+function delTask(id){
+  if(!confirm('确定删除？'))return;
+  const{year:y,month:m,day:d}=nav;const ts=data.years[y].months[m].days[d].tasks||[];
+  data.years[y].months[m].days[d].tasks=ts.filter(t=>t.id!==id);markDirty();toast('已删除','info');render();
+}
+
+function importExcel(event){
+  const file=event.target.files[0];if(!file)return;
+  const reader=new FileReader();
+  reader.onload=function(e){
+    try{
+      const wb=XLSX.read(e.target.result,{type:'array'});const imp=parseExcelToData(wb);let cnt=0;
+      Object.keys(imp.years||{}).forEach(y=>{
+        if(!data.years[y])data.years[y]={summary:'',months:{}};
+        if(imp.years[y].summary)data.years[y].summary=imp.years[y].summary;
+        Object.keys(imp.years[y].months||{}).forEach(m=>{
+          if(!data.years[y].months[m])data.years[y].months[m]={summary:'',days:{}};
+          if(imp.years[y].months[m].summary)data.years[y].months[m].summary=imp.years[y].months[m].summary;
+          Object.keys(imp.years[y].months[m].days||{}).forEach(d=>{
+            if(!data.years[y].months[m].days[d])data.years[y].months[m].days[d]={summary:'',tasks:[]};
+            if(imp.years[y].months[m].days[d].summary)data.years[y].months[m].days[d].summary=imp.years[y].months[m].days[d].summary;
+            (imp.years[y].months[m].days[d].tasks||[]).forEach(t=>{t.id=genId();data.years[y].months[m].days[d].tasks.push(t);cnt++;});
+          });
+        });
+      });
+      markDirty();render();toast('成功导入 '+cnt+' 条事项','success');
+    }catch(err){toast('导入失败：'+err.message,'error');}
+  };
+  reader.readAsArrayBuffer(file);event.target.value='';
+}
+
+function toast(msg,type){
+  const c=document.getElementById('toastContainer');const el=document.createElement('div');
+  el.className='toast toast-'+type;el.textContent=msg;c.appendChild(el);
+  setTimeout(()=>{el.style.opacity='0';el.style.transition='opacity .3s'},2500);
+  setTimeout(()=>el.remove(),3000);
+}
+
+
+function updateStatsBar() {
+  const {year:y, month:m, day:d} = nav;
+  let tasks = [];
+
+  if (d) {
+    // Day level - count from this day
+    const dayData = (data.years[y] || {}).months?.[m]?.days?.[d];
+    tasks = dayData?.tasks || [];
+  } else if (m) {
+    // Month level - collect tasks from all days in this month
+    const monthData = (data.years[y] || {}).months?.[m];
+    if (monthData) {
+      Object.values(monthData.days || {}).forEach(day => {
+        tasks = tasks.concat(day.tasks || []);
+      });
+    }
+  } else if (y) {
+    // Year level - collect tasks from all months/days in this year
+    const yearData = data.years[y];
+    if (yearData) {
+      Object.values(yearData.months || {}).forEach(month => {
+        Object.values(month.days || {}).forEach(day => {
+          tasks = tasks.concat(day.tasks || []);
+        });
+      });
+    }
+  } else {
+    // Home level - collect ALL tasks
+    Object.values(data.years || {}).forEach(year => {
+      Object.values(year.months || {}).forEach(month => {
+        Object.values(month.days || {}).forEach(day => {
+          tasks = tasks.concat(day.tasks || []);
+        });
+      });
+    });
+  }
+
+  const total = tasks.length;
+  const todo = tasks.filter(t => t.status === '待办').length;
+  const doing = tasks.filter(t => t.status === '进行中').length;
+  const done = tasks.filter(t => t.status === '已完成').length;
+  const rate = total > 0 ? Math.round(done / total * 100) + '%' : '0%';
+
+  document.getElementById('statTotal').textContent = total;
+  document.getElementById('statTodo').textContent = todo;
+  document.getElementById('statDoing').textContent = doing;
+  document.getElementById('statDone').textContent = done;
+  document.getElementById('statRate').textContent = rate;
+}
+async function init(){
+  try{
+    const stored=await loadStoredHandle();
+    if(stored){
+      const opts={mode:'readwrite'};
+      let perm=await stored.queryPermission(opts);
+      if(perm==='granted'){dirHandle=stored;updateFolderUI();await loadFromFile();return;}
+      perm=await stored.requestPermission(opts);
+      if(perm==='granted'){dirHandle=stored;updateFolderUI();await loadFromFile();return;}
+    }
+  }catch(_){}
+  data={years:{}};markClean();render();
+}
+
+document.addEventListener('keydown',function(e){
+  if((e.ctrlKey||e.metaKey)&&e.key==='s'){e.preventDefault();saveToFile();}
+});
+
+init();
+</script>
+</body>
+</html>
